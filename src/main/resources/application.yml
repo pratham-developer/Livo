@@ -32,6 +32,9 @@ spring:
         multiplier: 2
         max-interval: 10s
       on-client-errors: false
+  rabbitmq:
+    publisher-confirm-type: correlated
+    publisher-returns: true
 
 livo:
   ratelimit:
@@ -44,3 +47,4 @@ livo:
       capacity: 60
       refill-tokens: 60
       refill-duration: 60
+

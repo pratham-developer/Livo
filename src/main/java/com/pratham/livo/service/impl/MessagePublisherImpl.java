@@ -1,15 +1,15 @@
 package com.pratham.livo.service.impl;
 
 import com.pratham.livo.config.RabbitMQConfig;
-import com.pratham.livo.dto.message.EmailMessage;
-import com.pratham.livo.dto.message.PaymentMessage;
-import com.pratham.livo.dto.message.RefundMessage;
-import com.pratham.livo.dto.message.RefundUpdateMessage;
+import com.pratham.livo.dto.message.*;
 import com.pratham.livo.service.MessagePublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.stereotype.Service;
+
+import java.util.concurrent.CompletableFuture;
 
 @Service
 @RequiredArgsConstructor
@@ -56,6 +56,36 @@ public class MessagePublisherImpl implements MessagePublisher {
                 RabbitMQConfig.REFUND_UPDATE_ROUTING_KEY,
                 refundUpdateMessage
         );
+    }
+
+    @Override
+    public CompletableFuture<PublishResult> publishReviewCreated(ReviewCreatedMessage message) {
+        log.debug("Publishing ReviewCreated eventId={} for reviewId={}", message.eventId(), message.reviewId());
+        CorrelationData correlationData = new CorrelationData(message.eventId());
+
+        try {
+            rabbitTemplate.convertAndSend(
+                    RabbitMQConfig.MAIN_EXCHANGE,
+                    RabbitMQConfig.REVIEW_CREATE_ROUTING_KEY,
+                    message,
+                    correlationData
+            );
+        } catch (Exception ex) {
+            log.error("Failed to dispatch ReviewCreated eventId={} to broker", message.eventId(), ex);
+            return CompletableFuture.completedFuture(PublishResult.failed(ex.getMessage()));
+        }
+
+        return correlationData.getFuture()
+                .thenApply(confirm -> {
+                    if (confirm.isAck() && correlationData.getReturned() == null) {
+                        return PublishResult.success();
+                    }
+                    String reason = correlationData.getReturned() != null
+                            ? "Unroutable message: " + correlationData.getReturned().getReplyText()
+                            : "Broker nack: " + confirm.getReason();
+                    return PublishResult.failed(reason);
+                })
+                .exceptionally(ex -> PublishResult.failed("Confirm future failed: " + ex.getMessage()));
     }
 
 
